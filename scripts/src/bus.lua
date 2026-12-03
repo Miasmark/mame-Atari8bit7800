@@ -274,6 +274,7 @@ if BUSES["A7800"] then
 		MAME_DIR .. "src/devices/bus/a7800/xboard.h",
 		MAME_DIR .. "src/devices/bus/a7800/cpuwiz.cpp",
 		MAME_DIR .. "src/devices/bus/a7800/cpuwiz.h",
+		MAME_DIR .. "src/devices/bus/a7800/astromath.h",
 	}
 end
 
