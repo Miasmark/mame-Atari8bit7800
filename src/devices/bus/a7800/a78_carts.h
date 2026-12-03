@@ -10,6 +10,7 @@
 #include "hiscore.h"
 #include "cpuwiz.h"
 #include "bankset.h"
+#include "souper.h"
 
 static void a7800_cart(device_slot_interface &device)
 {
@@ -28,6 +29,7 @@ static void a7800_cart(device_slot_interface &device)
 	device.option_add_internal("a78_xm",       A78_XM);     // the actual XM expansion (as passthru)
 	device.option_add_internal("a78_megacart", A78_ROM_MEGACART);
 	device.option_add_internal("a78_versa",    A78_ROM_VERSABOARD);
+	device.option_add_internal("a78_souper",   A78_ROM_SOUPER);
 	// cart variants with a POKEY at 0x0450 (typically a VersaBoard variant, or an homebrew pcb)
 	device.option_add_internal("a78_p450_t0",  A78_ROM_P450);
 	device.option_add_internal("a78_p450_ram", A78_ROM_P450_RAM);
