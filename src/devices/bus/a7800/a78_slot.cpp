@@ -393,7 +393,8 @@ static const a78_slot slot_list[] =
 	{ A78_BANKSET_SG_RAM_POK800,     "a78_bankset_sg_ram_p800" },
 	{ A78_TYPE0_RAM,        "a78_ram" },
 	{ A78_TYPE0_RAM_POK450, "a78_p450_ram" },
-	{ A78_TYPE0_RAM_POK800, "a78_p800_ram" }
+	{ A78_TYPE0_RAM_POK800, "a78_p800_ram" },
+	{ A78_SOUPER,           "a78_souper" }
 };
 
 // RAM at $4000 without the SuperGame bit, on an image under 64K: no bankswitch, the RAM over the
@@ -706,6 +707,13 @@ std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 				m_type = A78_TYPE8;
 			if (flat_ram >= 0)
 				m_type = flat_ram;
+			// the Souper mapper (bit 12) is a board of its own: its RAM and its ROM banking are the mapper's
+			if (get_u16be(&head[53]) & 0x1000)
+			{
+				if (get_u16be(&head[53]) & ~0x1000)
+					osd_printf_info("Souper mapper: the other cart type bits are ignored (Header 0x%X)\n", get_u16be(&head[53]));
+				m_type = A78_SOUPER;
+			}
 
 
 			logerror("Cart type: 0x%x\n", m_type);
@@ -779,6 +787,11 @@ void a78_cart_slot_device::alloc_board_memory()
 		m_cart->ram_alloc(0x8000);
 	if (m_type == A78_XB_BOARD || m_type == A78_XM_BOARD)
 		m_cart->ram_alloc(0x20000);
+	if (m_type == A78_SOUPER)
+	{
+		m_cart->ram_alloc(0x8000);
+		osd_printf_info("Souper cart: its BupChip audio processor is not emulated, so its music is silent.\n");
+	}
 	if (m_type == A78_HSC || m_type == A78_XM_BOARD)
 	{
 		m_cart->nvram_alloc(0x800);
@@ -972,6 +985,8 @@ std::string a78_cart_slot_device::get_default_card_software(get_default_card_sof
 			type = A78_TYPE8;
 		if (flat_ram >= 0)
 			type = flat_ram;
+		if (get_u16be(&head[53]) & 0x1000)
+			type = A78_SOUPER;     // the Souper mapper, a board of its own
 
 		logerror("Cart type: %x\n", type);
 		char const *const slot_string = a78_get_slot(type);

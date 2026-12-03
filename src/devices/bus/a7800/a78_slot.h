@@ -68,7 +68,10 @@ enum
 	// no bankswitch, with 16K of RAM at $4000 (header $0004 on an image under 64K)
 	A78_TYPE0_RAM = 0x200,
 	A78_TYPE0_RAM_POK450,
-	A78_TYPE0_RAM_POK800
+	A78_TYPE0_RAM_POK800,
+
+	// the Souper mapper (header bit 12, $1000): Rikki & Vikki
+	A78_SOUPER = 0x300
 };
 
 
