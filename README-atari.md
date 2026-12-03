@@ -63,6 +63,14 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   an image under 64K is a flat board with the RAM over `$4000`-`$7fff`, as on the Pocket core; MAME
   used to make it SuperGame, where a write to `$8000`-`$bfff` would page in the wrong bank (Star
   Raiders, Mike Saarna's port).
+- **The Souper mapper** (header cart type bit 12, `$1000`: Rikki & Vikki's board): 512K of ROM, 32K
+  of RAM with its two 4K banks, and MARIA's fetches rerouted (RAM at `$C000`, the two character
+  windows at `$A000`), modelled on `souper.v` and checked against it in Verilator. Its BupChip audio
+  processor is not emulated: the game runs, but its music is silent.
+- **The AstroCart math unit** at `$0420-$043F`, for a cart whose header has `ACM` in bytes 59-61: the
+  CORDIC trig block (turn a vector; a vector's angle and length), multiply-accumulate, divide, square
+  root and random numbers of the AstroCart branch of MiSTer's core, checked against its Verilog in
+  Verilator.
 - **Activision `.a78` images in the usual block order** now boot.
 - **MARIA timing from the 7800-devtools a7800 fork**, with MARIA's DMA in its own address space, so
   debugger and Lua watches can tell its reads from the CPU's; updated to the 7800 Software Guide's
