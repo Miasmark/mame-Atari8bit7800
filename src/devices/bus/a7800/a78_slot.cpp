@@ -148,6 +148,43 @@ a78_cart_slot_device::~a78_cart_slot_device()
 void a78_cart_slot_device::device_start()
 {
 	m_cart = dynamic_cast<device_a78_cart_interface  *>(get_card_device());
+
+	save_item(NAME(m_math.ra));
+	save_item(NAME(m_math.rb));
+	save_item(NAME(m_math.rd));
+	save_item(NAME(m_math.rn));
+	save_item(NAME(m_math.acc));
+	save_item(NAME(m_math.rx));
+	save_item(NAME(m_math.sg));
+	save_item(NAME(m_math.tx));
+	save_item(NAME(m_math.ty));
+	save_item(NAME(m_math.tt));
+	save_item(NAME(m_math.q));
+	save_item(NAME(m_math.r));
+	save_item(NAME(m_math.s));
+	save_item(NAME(m_math.xr));
+	save_item(NAME(m_math.yr));
+	save_item(NAME(m_math.ang));
+	save_item(NAME(m_math.len));
+}
+
+void a78_cart_slot_device::device_reset()
+{
+	m_math.reset();
+}
+
+
+uint8_t a78_cart_slot_device::astromath_r(offs_t offset)
+{
+	uint8_t const data = m_math.read(offset);
+	if (!machine().side_effects_disabled())
+		m_math.read_side_effects(offset);
+	return data;
+}
+
+void a78_cart_slot_device::astromath_w(offs_t offset, uint8_t data)
+{
+	m_math.write(offset, data);
 }
 
 
@@ -356,7 +393,8 @@ static const a78_slot slot_list[] =
 	{ A78_BANKSET_SG_RAM_POK800,     "a78_bankset_sg_ram_p800" },
 	{ A78_TYPE0_RAM,        "a78_ram" },
 	{ A78_TYPE0_RAM_POK450, "a78_p450_ram" },
-	{ A78_TYPE0_RAM_POK800, "a78_p800_ram" }
+	{ A78_TYPE0_RAM_POK800, "a78_p800_ram" },
+	{ A78_SOUPER,           "a78_souper" }
 };
 
 // RAM at $4000 without the SuperGame bit, on an image under 64K: no bankswitch, the RAM over the
@@ -415,6 +453,14 @@ static int a78_get_pcb_id(const char *slot)
 // the board an .a78 header's cart type asks for, on an image of len bytes
 int a78_cart_slot_device::header_type(uint16_t head, uint32_t len, bool log) const
 {
+	// the Souper mapper (bit 12) is a board of its own: its RAM and its ROM banking are the mapper's
+	if (head & 0x1000)
+	{
+		if (log && (head & ~0x1000))
+			osd_printf_info("Souper mapper: the other cart type bits are ignored (Header 0x%X)\n", head);
+		return A78_SOUPER;
+	}
+
 	// let's try to auto-fix some common errors in the header (but RAM at $4000 alone is a board)
 	int const flat_ram = a78_flat_ram_type(head, len);
 	int mapper = validate_header(head & ((flat_ram >= 0) ? ~0x04 : ~0), log);
@@ -602,7 +648,7 @@ static const char *a78_get_slot(int type)
 
 std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 {
-	m_savekey = m_hsc_save = m_expansion = false;
+	m_savekey = m_hsc_save = m_expansion = m_astromath = false;
 	m_origin = nullptr;
 
 	// without a board, the image is a 2600 one that the 2600 cartridge slot loads
@@ -698,6 +744,11 @@ std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 				osd_printf_info("It is plugged in there unless Machine Configuration says otherwise.\n");
 			}
 
+			// the AstroCart math unit at $0420-$043F: "ACM" in bytes 59-61
+			m_astromath = head[59] == 'A' && head[60] == 'C' && head[61] == 'M';
+			if (m_astromath)
+				osd_printf_info("This cart uses the AstroCart math unit at $0420-$043F.\n");
+
 			m_expansion = head[63] != 0;
 			if (head[63])
 			{
@@ -746,6 +797,11 @@ void a78_cart_slot_device::alloc_board_memory()
 		m_cart->ram_alloc(0x8000);
 	if (m_type == A78_XB_BOARD || m_type == A78_XM_BOARD)
 		m_cart->ram_alloc(0x20000);
+	if (m_type == A78_SOUPER)
+	{
+		m_cart->ram_alloc(0x8000);
+		osd_printf_info("Souper cart: its BupChip audio processor is not emulated, so its music is silent.\n");
+	}
 	if (m_type == A78_HSC || m_type == A78_XM_BOARD)
 	{
 		m_cart->nvram_alloc(0x800);
@@ -785,6 +841,8 @@ std::string a78_cart_slot_device::media_details() const
 		note("uses a SaveKey or AtariVox in port 2");
 	if (m_expansion)
 		note("uses the XBoarD or XM");
+	if (m_astromath)
+		note("has the AstroCart math unit");
 	if (!notes.empty())
 		details += "\n(" + notes + ")";
 	return details;
