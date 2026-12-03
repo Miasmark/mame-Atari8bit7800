@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "astromath.h"
+
 #include "imagedev/cartrom.h"
 
 
@@ -165,6 +167,11 @@ public:
 	// the slot holding the game: this one, or the High Score Cart's when the game is plugged into it
 	a78_cart_slot_device &game_slot();
 
+	// the AstroCart math unit at $0420-$043F, which the header asks for with "ACM" in bytes 59-61
+	bool has_astromath() const { return m_astromath; }
+	uint8_t astromath_r(offs_t offset);
+	void astromath_w(offs_t offset, uint8_t data);
+
 	// reading and writing
 	uint8_t read_04xx(offs_t offset);
 	uint8_t read_08xx(offs_t offset);
@@ -180,6 +187,7 @@ public:
 private:
 	// device_t implementation
 	virtual void device_start() override ATTR_COLD;
+	virtual void device_reset() override ATTR_COLD;
 
 	std::pair<std::error_condition, std::string> verify_header(const uint8_t *header);
 	int validate_header(int head, bool log) const;
@@ -196,6 +204,8 @@ private:
 	bool m_savekey;
 	bool m_hsc_save;     // the header says it saves to the High Score Cart
 	bool m_expansion;    // the header asks for the XBoarD or XM
+	bool m_astromath = false;   // the header asks for the AstroCart math unit
+	a78_astromath m_math;
 	const char *m_origin; // how the board was told, for the user interface
 	static std::string s_vcs_forwarded;
 };

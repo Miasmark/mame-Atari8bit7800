@@ -148,6 +148,43 @@ a78_cart_slot_device::~a78_cart_slot_device()
 void a78_cart_slot_device::device_start()
 {
 	m_cart = dynamic_cast<device_a78_cart_interface  *>(get_card_device());
+
+	save_item(NAME(m_math.ra));
+	save_item(NAME(m_math.rb));
+	save_item(NAME(m_math.rd));
+	save_item(NAME(m_math.rn));
+	save_item(NAME(m_math.acc));
+	save_item(NAME(m_math.rx));
+	save_item(NAME(m_math.sg));
+	save_item(NAME(m_math.tx));
+	save_item(NAME(m_math.ty));
+	save_item(NAME(m_math.tt));
+	save_item(NAME(m_math.q));
+	save_item(NAME(m_math.r));
+	save_item(NAME(m_math.s));
+	save_item(NAME(m_math.xr));
+	save_item(NAME(m_math.yr));
+	save_item(NAME(m_math.ang));
+	save_item(NAME(m_math.len));
+}
+
+void a78_cart_slot_device::device_reset()
+{
+	m_math.reset();
+}
+
+
+uint8_t a78_cart_slot_device::astromath_r(offs_t offset)
+{
+	uint8_t const data = m_math.read(offset);
+	if (!machine().side_effects_disabled())
+		m_math.read_side_effects(offset);
+	return data;
+}
+
+void a78_cart_slot_device::astromath_w(offs_t offset, uint8_t data)
+{
+	m_math.write(offset, data);
 }
 
 
@@ -602,7 +639,7 @@ static const char *a78_get_slot(int type)
 
 std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 {
-	m_savekey = m_hsc_save = m_expansion = false;
+	m_savekey = m_hsc_save = m_expansion = m_astromath = false;
 	m_origin = nullptr;
 
 	// without a board, the image is a 2600 one that the 2600 cartridge slot loads
@@ -698,6 +735,11 @@ std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 				osd_printf_info("It is plugged in there unless Machine Configuration says otherwise.\n");
 			}
 
+			// the AstroCart math unit at $0420-$043F: "ACM" in bytes 59-61
+			m_astromath = head[59] == 'A' && head[60] == 'C' && head[61] == 'M';
+			if (m_astromath)
+				osd_printf_info("This cart uses the AstroCart math unit at $0420-$043F.\n");
+
 			m_expansion = head[63] != 0;
 			if (head[63])
 			{
@@ -785,6 +827,8 @@ std::string a78_cart_slot_device::media_details() const
 		note("uses a SaveKey or AtariVox in port 2");
 	if (m_expansion)
 		note("uses the XBoarD or XM");
+	if (m_astromath)
+		note("has the AstroCart math unit");
 	if (!notes.empty())
 		details += "\n(" + notes + ")";
 	return details;

@@ -1914,6 +1914,13 @@ void a7800_state::machine_start()
 			m_maria->space(atari_maria_device::AS_DMA).install_read_handler(0x0400, 0x047f, read8sm_delegate(*m_cart, FUNC(a78_cart_slot_device::read_04xx)));
 		}
 
+		// the AstroCart math unit at $0420-$043F, for the CPU only, when the game's header asks for it
+		if (m_cart->game_slot().has_astromath())
+		{
+			a78_cart_slot_device &game = m_cart->game_slot();
+			m_maincpu->space(AS_PROGRAM).install_readwrite_handler(0x0420, 0x043f, read8sm_delegate(game, FUNC(a78_cart_slot_device::astromath_r)), write8sm_delegate(game, FUNC(a78_cart_slot_device::astromath_w)));
+		}
+
 		// the High Score Cart's RAM and ROM (on its own or in the XM), for the CPU only (a 52K
 		// bankset's $3000 stays MARIA's)
 		if (front == A78_HSC || front == A78_XM_BOARD)
