@@ -128,12 +128,17 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
 - **SaveKey** for a controller port: `-joyport2 savekey` (or Slot Devices in the menu). The 32K
   EEPROM is kept in the nvram folder, shared by all games as a real one is.
 - **AtariVox**, the SaveKey's memory and a voice: `-joyport2 atarivox`, with a speaker of its own.
-  The SpeakJet's sound tables were never published, so the voice is the openfpga-7800 (Analogue
-  Pocket) core's speech engine, run clock for clock with the core's program and tables: it says what
-  the Pocket says (checked sample for sample against the core's reference over its test cartridge's
-  eight phrases). Its serial control mode follows the SpeakJet's manual (`\0` enters it; `W` clears
-  the buffer and leaves it; `X`, or a backslash and a letter, leaves it), as the core does since
-  2.2.2 (it entered the mode on any backslash): Star Raiders, whose phrases begin with `\V`, speaks.
+  The voice is Andrew Davie's SpeakJet emulation (github.com/andrew-davie/SpeakJet, MIT; in
+  `3rdparty/speakjet`), modelled on measurements of two real AtariVoxes. It takes the serial bytes as
+  the chip does, its serial control protocol included. Save states keep its controls (volume, speed,
+  pitch, bend) but not the sound being made or the buffer.
+  - **AtariVox Voice** (Machine Configuration, taken up at the next reset) picks instead the
+    openfpga-7800 (Analogue Pocket) core's speech engine, run clock for clock with the core's program
+    and tables: it says what the Pocket says (checked sample for sample against the core's reference
+    over its test cartridge's eight phrases). Its serial control mode follows the SpeakJet's manual
+    (`\0` enters it; `W` clears the buffer and leaves it; `X`, or a backslash and a letter, leaves
+    it), as the core does since 2.2.2: Star Raiders, whose phrases begin with `\V`, speaks.
+  - Both voices are at the same level (the library's raised 1.4 times to match).
 - **FA2 (Star Castle Arcade) saves** its Hall of Fame to the Harmony's flash, kept in the nvram
   folder.
 - **Frame Blending setting** (Machine Configuration menu, on by default; also used by the 7800's
@@ -236,5 +241,6 @@ documentation describes.
 ## Licence
 
 MAME as a whole is under the GNU GPL v2 or later. The files this patch set changes or adds are
-BSD-3-Clause, as their headers say. Nothing here was taken from GPL emulators: Stella was used only
+BSD-3-Clause, as their headers say, except Andrew Davie's SpeakJet library in `3rdparty/speakjet`
+(MIT, unchanged). Nothing here was taken from GPL emulators: Stella was used only
 as a black-box reference, to compare screens.
