@@ -1844,6 +1844,28 @@ project "wdlfft"
 
 
 --------------------------------------------------
+-- SpeakJet emulation (Andrew Davie), the AtariVox's voice
+--------------------------------------------------
+
+project "speakjet"
+	uuid "c3d7a0b5-5e1f-4c2a-9a8e-6f3b2d1e4a70"
+	kind "StaticLib"
+
+	configuration { "gmake or ninja or jcdb" }
+		buildoptions_c {
+			"-ffp-contract=off",    -- as upstream builds it: the same samples from every compiler
+			"-Wno-bad-function-cast",   -- (int)round(...) and the like
+		}
+
+	configuration { }
+
+	files {
+		MAME_DIR .. "3rdparty/speakjet/speakjet.c",
+		MAME_DIR .. "3rdparty/speakjet/speakjet.h",
+	}
+
+
+--------------------------------------------------
 -- ymfm library objects
 --------------------------------------------------
 

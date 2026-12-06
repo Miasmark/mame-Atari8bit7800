@@ -159,6 +159,7 @@ end
 		ext_lib("expat"),
 		"softfloat3",
 		"wdlfft",
+		"speakjet",
 		"ymfm",
 		ext_lib("jpeg"),
 		"7z",
