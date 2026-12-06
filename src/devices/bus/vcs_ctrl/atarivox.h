@@ -13,12 +13,15 @@
 
 #include "savekey.h"
 
+struct sj_chip;
+
 
 // ======================> atarivox_voice_device
 
-// The voice is an approximation of the SpeakJet's, which it says on screen once a game first talks
-// to it. It carries no imperfect-sound flag: the 7800 has one in every machine, for its port 2,
-// and the flag would mark every 7800 game. The AtariVox on a controller port, below, has it.
+// The voice is Andrew Davie's SpeakJet emulation (3rdparty/speakjet), or, by its setting, the
+// openfpga-7800 core's speech engine. It carries no imperfect-sound flag: the 7800 has one in every
+// machine, for its port 2, and the flag would mark every 7800 game. The AtariVox on a controller
+// port, below, has it.
 class atarivox_voice_device : public device_t, public device_sound_interface
 {
 public:
@@ -26,12 +29,17 @@ public:
 	static constexpr u32 CLOCK = 14'318'182;
 
 	atarivox_voice_device(const machine_config &mconfig, const char *tag, device_t *owner, uint32_t clock);
+	virtual ~atarivox_voice_device();
 
 	void line_w(int state);     // pin 1 (Up) as the console drives it: 1 when let go
 	int ready_r();              // pin 2 (Down): low while the buffer is half full
 
 protected:
 	virtual void device_start() override ATTR_COLD;
+	virtual void device_reset() override ATTR_COLD;
+	virtual void device_pre_save() override;
+	virtual void device_post_load() override;
+	virtual ioport_constructor device_input_ports() const override ATTR_COLD;
 	virtual void sound_stream_update(sound_stream &stream) override;
 
 private:
@@ -41,8 +49,17 @@ private:
 
 	sound_stream *m_stream;
 	emu_timer *m_rx_timer;
+	required_ioport m_config;
 
-	// the serial input and the 64-byte buffer
+	// the voice: Andrew Davie's SpeakJet emulation, or (m_core) the openfpga-7800 core's engine,
+	// as the setting was at the last reset
+	bool m_core;
+	sj_chip *m_sj;
+	std::vector<float> m_render;
+	u8 m_sj_controls[9];        // the SpeakJet's controls, for save states (volume, speed, pitch, bend,
+	s16 m_sj_pending;           // repeat, fast, slow, stress, relax) and a half-received command
+
+	// the serial input, and the core engine's 64-byte buffer
 	u8 m_line;
 	u8 m_rx_bit;                // 0 idle, 1 start, 2-9 data, 10 stop
 	u8 m_rx_shift;

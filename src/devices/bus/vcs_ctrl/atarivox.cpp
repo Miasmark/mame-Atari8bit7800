@@ -11,8 +11,14 @@
     and reads pin 2 (Down), low while the chip's 64-byte buffer is half
     full, before each byte.
 
-    The SpeakJet's own sound tables were never published, so the voice is
-    the openfpga-7800 core's (docs/ATARIVOX.md there): a small processor
+    The voice is Andrew Davie's emulation of the SpeakJet (3rdparty/speakjet,
+    MIT licence), measured from two real AtariVoxes: it takes the serial
+    bytes as the chip does (its serial control protocol included), and its
+    Buffer Half Full line is pin 2. It renders at 48 kHz.
+
+    The AtariVox Voice setting (Machine Configuration; it takes effect at
+    the next reset) picks instead the openfpga-7800 core's engine
+    (docs/ATARIVOX.md there), for comparisons with the Pocket: a small processor
     whose program (atarivox.ipp) both reads the codes and synthesizes
     the sound, at 16,384 samples a second. This is that processor clock for
     clock, as the core's tools/atarivox/voxeng.py is, so it says what the
@@ -23,10 +29,13 @@
     and a letter, leaves it; the rest is swallowed. (The core enters it on any backslash: Star Raiders begins
     its phrases with "\V0 " to be sure it is out of the mode, then speaks.)
 
-    The engine starts with the first start bit it sees, as if the AtariVox
-    were switched on then, so games that never speak cost nothing; MAME
-    then says, once, that the voice is an approximation. The
-    console's reset doesn't reach the AtariVox, so the device has no reset.
+    Either voice starts with the first start bit it sees, as if the AtariVox
+    were switched on then, so games that never speak cost nothing; with the
+    core's engine MAME then says, once, that the voice is an approximation.
+    The console's reset doesn't reach the AtariVox: a reset only takes up
+    the setting. Save states keep the SpeakJet's controls (volume, speed,
+    pitch, bend, the modifiers) but not the sound it is making or its
+    buffer, which the library does not expose.
 
 **********************************************************************/
 
@@ -34,6 +43,8 @@
 #include "atarivox.h"
 
 #include "speaker.h"
+
+#include "speakjet/speakjet.h"
 
 #include "atarivox.ipp"
 
@@ -47,6 +58,7 @@ namespace {
 constexpr unsigned TICK_DIV = 874;      // 16,384 Hz from 14.32 MHz
 constexpr unsigned BIT_CLKS = 744;      // 19,244 baud
 constexpr unsigned CLK_PER_INSTR = 4;
+constexpr float SJ_GAIN = 1.4f;         // the SpeakJet emulation at the core engine's level ("Hello world": RMS 1.37 to 1.49 lower)
 
 enum : unsigned
 {
@@ -85,6 +97,11 @@ atarivox_voice_device::atarivox_voice_device(const machine_config &mconfig, cons
 	device_sound_interface(mconfig, *this),
 	m_stream(nullptr),
 	m_rx_timer(nullptr),
+	m_config(*this, "CONFIG"),
+	m_core(false),
+	m_sj(nullptr),
+	m_sj_controls{ },
+	m_sj_pending(-1),
 	m_line(1),
 	m_rx_bit(0),
 	m_rx_shift(0),
@@ -103,10 +120,34 @@ atarivox_voice_device::atarivox_voice_device(const machine_config &mconfig, cons
 	std::fill(std::begin(m_mem), std::end(m_mem), 0);
 }
 
+atarivox_voice_device::~atarivox_voice_device()
+{
+	if (m_sj)
+		sj_free(m_sj);
+}
+
+static INPUT_PORTS_START( atarivox_voice )
+	PORT_START("CONFIG")
+	PORT_CONFNAME(0x01, 0x00, "AtariVox Voice")
+	PORT_CONFSETTING(0x00, "SpeakJet emulation (Andrew Davie)")
+	PORT_CONFSETTING(0x01, "openfpga-7800 core's engine")
+INPUT_PORTS_END
+
+ioport_constructor atarivox_voice_device::device_input_ports() const
+{
+	return INPUT_PORTS_NAME( atarivox_voice );
+}
+
 void atarivox_voice_device::device_start()
 {
-	m_stream = stream_alloc(0, 1, clock() / TICK_DIV);
+	m_sj = sj_new();
+	if (!m_sj)
+		throw emu_fatalerror("atarivox_voice_device: out of memory for the SpeakJet");
+	m_stream = stream_alloc(0, 1, SJ_SAMPLE_RATE);
 	m_rx_timer = timer_alloc(FUNC(atarivox_voice_device::rx_sample), this);
+
+	save_item(NAME(m_sj_controls));
+	save_item(NAME(m_sj_pending));
 
 	save_item(NAME(m_line));
 	save_item(NAME(m_rx_bit));
@@ -126,6 +167,51 @@ void atarivox_voice_device::device_start()
 }
 
 
+// a reset takes up the AtariVox Voice setting (the AtariVox itself does not see the console's reset)
+void atarivox_voice_device::device_reset()
+{
+	bool const core = BIT(m_config->read(), 0);
+	if (core != m_core)
+	{
+		m_stream->update();
+		m_core = core;
+		m_stream->set_sample_rate(m_core ? clock() / TICK_DIV : SJ_SAMPLE_RATE);
+	}
+}
+
+void atarivox_voice_device::device_pre_save()
+{
+	sj_controls c;
+	sj_get_controls(m_sj, &c);
+	m_sj_controls[0] = c.volume;
+	m_sj_controls[1] = c.speed;
+	m_sj_controls[2] = c.pitch;
+	m_sj_controls[3] = c.bend;
+	m_sj_controls[4] = c.repeat;
+	m_sj_controls[5] = c.fast;
+	m_sj_controls[6] = c.slow;
+	m_sj_controls[7] = c.stress;
+	m_sj_controls[8] = c.relax;
+	m_sj_pending = c.pending_code;
+}
+
+void atarivox_voice_device::device_post_load()
+{
+	sj_controls c;
+	c.volume = m_sj_controls[0];
+	c.speed = m_sj_controls[1];
+	c.pitch = m_sj_controls[2];
+	c.bend = m_sj_controls[3];
+	c.repeat = m_sj_controls[4];
+	c.fast = m_sj_controls[5];
+	c.slow = m_sj_controls[6];
+	c.stress = m_sj_controls[7];
+	c.relax = m_sj_controls[8];
+	c.pending_code = m_sj_pending;
+	sj_set_controls(m_sj, &c);
+}
+
+
 void atarivox_voice_device::line_w(int state)
 {
 	state = state ? 1 : 0;
@@ -140,7 +226,8 @@ void atarivox_voice_device::line_w(int state)
 		{
 			m_stream->update();
 			m_running = true;
-			machine().popmessage("AtariVox: the voice is an approximation of the SpeakJet's");
+			if (m_core)
+				machine().popmessage("AtariVox: the voice is an approximation of the SpeakJet's");
 		}
 		m_rx_bit = 1;
 		m_rx_timer->adjust(attotime::from_ticks(BIT_CLKS / 2, clock()));
@@ -150,6 +237,8 @@ void atarivox_voice_device::line_w(int state)
 int atarivox_voice_device::ready_r()
 {
 	m_stream->update();
+	if (!m_core)
+		return sj_buffer_half_full(m_sj) ? 0 : 1;
 	return (m_fifo_count < std::size(m_fifo) / 2) ? 1 : 0;
 }
 
@@ -177,6 +266,12 @@ TIMER_CALLBACK_MEMBER(atarivox_voice_device::rx_sample)
 void atarivox_voice_device::received(u8 data)
 {
 	m_stream->update();
+	if (!m_core)
+	{
+		// the library frames two-byte commands and runs the serial control protocol itself
+		sj_write_byte(m_sj, data);
+		return;
+	}
 	if (m_escape)
 	{
 		// the control value: node 0, which every SpeakJet answers, enters serial control mode; another
@@ -335,6 +430,18 @@ void atarivox_voice_device::step()
 
 void atarivox_voice_device::sound_stream_update(sound_stream &stream)
 {
+	if (!m_core)
+	{
+		// the library's 48 kHz, which peaks at about 0.5, at the level the core's engine has against the TIA
+		if (!m_running)
+			return;
+		m_render.resize(stream.samples());
+		sj_render(m_sj, m_render.data(), m_render.size());
+		for (int i = 0; i < stream.samples(); i++)
+			stream.put(0, i, m_render[i] * SJ_GAIN);
+		return;
+	}
+
 	for (int i = 0; i < stream.samples(); i++)
 	{
 		// each sample is a period of the tick divider: run to its end and take the held output
