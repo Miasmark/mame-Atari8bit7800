@@ -42,6 +42,13 @@ public:
 	// read as empty (see read_dl); they belong in console RAM
 	void set_cart_ram_window(offs_t lo, offs_t hi) { m_cart_ram_lo = lo; m_cart_ram_hi = hi; m_dl_warned = false; }
 
+	// a bankset SuperGame cartridge's window at $8000-$BFFF: the bank in it now (-1: none), and
+	// MARIA's byte at an offset from $4000 in a given bank. Set by the driver; with them MARIA
+	// checks that every line of a frame reads the window's bytes the frame's first bank holds
+	// (check_window).
+	void set_window_bank(std::function<int ()> bank, std::function<uint8_t (int, offs_t)> byte)
+	{ m_window_bank = std::move(bank); m_window_byte = std::move(byte); }
+
 	uint8_t read(offs_t offset);
 	void write(offs_t offset, uint8_t data);
 
@@ -52,6 +59,7 @@ protected:
 	virtual void device_start() override ATTR_COLD;
 	virtual space_config_vector memory_space_config() const override;
 	virtual void device_reset() override ATTR_COLD;
+	virtual void device_stop() override ATTR_COLD;
 
 private:
 	static constexpr uint32_t LINERAM_SIZE = 160;
@@ -68,6 +76,8 @@ private:
 
 	uint8_t read_byte(offs_t addr) const { m_in_dma_read = true; const uint8_t data = m_dmaspace->read_byte(addr); m_in_dma_read = false; return data; }
 	uint8_t read_dl(offs_t addr);
+	void check_window(offs_t addr, uint8_t data);
+	void window_line_done();
 
 	uint8_t m_maria_palette[32];
 	std::unique_ptr<uint8_t []> m_line_ram[2];
@@ -97,6 +107,22 @@ private:
 	offs_t m_cart_ram_lo = 1;
 	offs_t m_cart_ram_hi = 0;      // an empty window until the driver sets one
 	bool m_dl_warned = false;
+
+	// the window check (check_window)
+	std::function<int ()> m_window_bank;
+	std::function<uint8_t (int, offs_t)> m_window_byte;
+	int m_frame_bank = -1;          // the bank in when the frame first read the window
+	int m_dma_line = 0;             // the raster the line being fetched is shown on
+	bool m_line_mixed = false;      // this line read a byte the frame's first bank holds otherwise
+	offs_t m_mixed_addr = 0;        // the first such byte: its address, bank, and both values
+	int m_mixed_bank = 0;
+	uint8_t m_mixed_data = 0;
+	uint8_t m_mixed_ref = 0;
+	bool m_frame_mixed = false;
+	uint64_t m_mixed_lines = 0;
+	uint64_t m_mixed_frames = 0;
+	uint64_t m_first_mixed_frame = 0;
+	int m_mixed_reports = 0;
 
 	required_address_space m_dmaspace;
 

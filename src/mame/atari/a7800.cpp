@@ -1856,6 +1856,16 @@ void a7800_state::machine_start()
 			m_maria->set_cart_ram_window((board >= A78_BANKSET_52K) ? 0x3000 : 0x4000, 0xffff);
 		else if (board == A78_BANKSET_SG_RAM || board == A78_BANKSET_SG_RAM_POK800)
 			m_maria->set_cart_ram_window(0x8000, 0xffff);
+		// the bankset SuperGame boards' window: MARIA checks each frame reads one bank's graphics
+		// there (atari_maria_device::check_window)
+		if (board == A78_BANKSET_SG || board == A78_BANKSET_SG_POK800 || board == A78_BANKSET_SG_BANKRAM
+				|| board == A78_BANKSET_SG_BANKRAM_POK800 || board == A78_BANKSET_SG_RAM || board == A78_BANKSET_SG_RAM_POK800)
+		{
+			a78_cart_slot_device *const game = &m_cart->game_slot();
+			m_maria->set_window_bank(
+					[game] () { return game->maria_window_bank(); },
+					[game] (int bank, offs_t offset) { return game->maria_window_byte(bank, offset); });
+		}
 		switch (board)
 		{
 		case A78_TYPE0_POK450:

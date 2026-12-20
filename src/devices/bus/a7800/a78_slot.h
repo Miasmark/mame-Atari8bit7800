@@ -104,6 +104,12 @@ public:
 	// a pass-through board's slot for the game plugged into it (the High Score Cart's)
 	virtual a78_cart_slot_device *game_slot() { return nullptr; }
 
+	// a bankset SuperGame board's window at $8000-$BFFF: the bank in it (-1 on boards with no
+	// banked window), and the byte MARIA's half holds at `offset` (counted from $4000, as for
+	// read_40xx) in bank `bank`. For MARIA's window check (atari_maria_device::check_window).
+	virtual int maria_window_bank() const { return -1; }
+	virtual uint8_t maria_window_byte(int bank, offs_t offset) const { return 0; }
+
 	void rom_alloc(uint32_t size);
 	void ram_alloc(uint32_t size);
 	void nvram_alloc(uint32_t size);
@@ -166,6 +172,8 @@ public:
 	bool wants_savekey() const { return m_savekey; }  // the header asks for a SaveKey or AtariVox in port 2
 	bool has_cart() { return m_cart != nullptr; }
 	void set_dma_active(bool active) { if (m_cart) m_cart->set_dma_active(active); }
+	int maria_window_bank() const { return m_cart ? m_cart->maria_window_bank() : -1; }
+	uint8_t maria_window_byte(int bank, offs_t offset) const { return m_cart ? m_cart->maria_window_byte(bank, offset) : 0; }
 
 	// the slot holding the game: this one, or the High Score Cart's when the game is plugged into it
 	a78_cart_slot_device &game_slot();

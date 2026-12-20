@@ -55,6 +55,14 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   run from cart RAM. Also header `$2006` (and `$a006` with POKEY at `$0800`): a SuperGame bankset with
   one 16K RAM at `$4000` that the CPU and MARIA share, as on the MiSTer and Pocket cores; display
   lists and code may be in that RAM. All 10 programs of the Bankset Test Suite v1 (`.a78`) pass.
+  - **The window check** (SuperGame forms): the CPU and MARIA share one bank register, so a bank
+    switch while a frame is drawn changes the graphics MARIA reads from `$8000`-`$bfff` for the
+    lines after it. MAME compares every window byte MARIA reads with what the frame's first bank
+    (the one in at its first window read) holds there, and warns about a line where one differs:
+    the first 8 lines as they happen (`bankset window: frame F line L read bank B's $ADDR = $xx,
+    but the frame began in bank A, which holds $yy there`), then the totals when it stops. Per-bank
+    copies of the same graphics pass. A frame split on purpose between two banks' graphics is
+    reported too, since the check can't know it was meant.
 - **POKEY at `$0800`**, and **dual POKEY** at `$0440`+`$0450` (both chips at half gain).
 - **RAM at `$4000` without SuperGame** (header `$0004`, with or without POKEY at `$0450` or `$0800`) on
   an image under 64K is a flat board with the RAM over `$4000`-`$7fff`, as on the Pocket core; MAME

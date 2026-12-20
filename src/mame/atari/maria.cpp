@@ -188,6 +188,7 @@ int atari_maria_device::write_line_ram(offs_t addr, uint8_t offset, uint8_t pal)
 	uint8_t c;
 
 	const uint8_t data = read_byte(addr);
+	check_window(addr, data);
 	pal <<= 2;
 
 	if (m_write_mode)
@@ -283,6 +284,7 @@ void atari_maria_device::draw_scanline()
 				if (ind)
 				{
 					const uint8_t c = read_byte(graph_adr + x) & 0xff;
+					check_window(graph_adr + x, c);
 					data_addr = (m_charbase | c) + (m_offset << 8);
 					if (is_holey(data_addr))
 					{
@@ -434,6 +436,68 @@ void atari_maria_device::set_cram_dot(int vpos, int col, int16_t dot)
 }
 
 
+// The window check, for bankset SuperGame carts. The CPU and MARIA share one bank register, so a
+// switch while a frame is being drawn changes the graphics MARIA reads from $8000-$BFFF for the
+// lines after it. That is harmless where every bank switched in holds the same bytes there (a
+// game's per-bank copies) and a bug where they differ. So this compares every window byte MARIA
+// reads with the byte the frame's first bank (the one in at the frame's first window read) holds at
+// that address, and counts the lines where one differs. The first few are reported as they happen,
+// and the totals when the machine stops. A frame split on purpose between two banks' graphics
+// (switched under an empty zone) is counted too: the check can't know it was meant.
+void atari_maria_device::check_window(offs_t addr, uint8_t data)
+{
+	if (!m_window_bank || addr < 0x8000 || addr > 0xbfff || machine().side_effects_disabled())
+		return;
+	const int bank = m_window_bank();
+	if (bank < 0)
+		return;
+	if (m_frame_bank < 0)
+	{
+		m_frame_bank = bank;
+		return;
+	}
+	if (bank == m_frame_bank || m_line_mixed)
+		return;
+	const uint8_t ref = m_window_byte(m_frame_bank, addr - 0x4000);
+	if (ref == data)
+		return;
+	m_line_mixed = true;
+	m_mixed_addr = addr;
+	m_mixed_bank = bank;
+	m_mixed_data = data;
+	m_mixed_ref = ref;
+}
+
+void atari_maria_device::window_line_done()
+{
+	if (!m_line_mixed)
+		return;
+	m_line_mixed = false;
+	m_mixed_lines++;
+	if (!m_frame_mixed)
+	{
+		m_frame_mixed = true;
+		if (!m_mixed_frames)
+			m_first_mixed_frame = screen().frame_number();
+		m_mixed_frames++;
+	}
+	if (m_mixed_reports < 8)
+	{
+		osd_printf_warning("bankset window: frame %d line %d read bank %d's $%04X = $%02X, but the frame began in bank %d, which holds $%02X there\n",
+				int(screen().frame_number()), m_dma_line, m_mixed_bank, m_mixed_addr, m_mixed_data, m_frame_bank, m_mixed_ref);
+		if (++m_mixed_reports == 8)
+			osd_printf_warning("bankset window: no more reported line by line; the totals come when the machine stops\n");
+	}
+}
+
+void atari_maria_device::device_stop()
+{
+	if (m_mixed_lines)
+		osd_printf_warning("bankset window: %d lines in %d frames read window bytes other than the frame's first bank holds (the first in frame %d)\n",
+				int(m_mixed_lines), int(m_mixed_frames), int(m_first_mixed_frame));
+}
+
+
 void atari_maria_device::show_cram_access(uint16_t *scanline, int col)
 {
 	const int16_t dot = m_cram_dot[col];
@@ -499,6 +563,8 @@ void atari_maria_device::vblank_edge(int lines)
 		return;
 
 	m_vblank = 0x00;
+	m_frame_bank = -1;
+	m_frame_mixed = false;
 	if (m_dmaon)
 	{
 		m_dll = m_dpp; // currently only handle changes to dll during vblank
@@ -530,7 +596,11 @@ void atari_maria_device::startdma(int lines)
 	// early against MSTAT and the zone fetch)
 	const bool dma_line = (frame_scanline > 16) && (frame_scanline <= (lines - 5));
 	if (dma_line)
+	{
+		m_dma_line = frame_scanline + 1;    // the line built now is shown on the next raster
 		draw_scanline();
+		window_line_done();
+	}
 
 	// on to the zone's next line, or the next zone, after every line drawn, the first included: a
 	// zone is as many lines as its offset says (the first zone had its first line drawn twice,

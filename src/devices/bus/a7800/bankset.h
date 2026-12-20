@@ -24,6 +24,13 @@
 #include "rom.h"
 #include "sound/pokey.h"
 
+// MARIA's half of a bankset SuperGame image is the second half; bank `bank`'s byte at `offset` in
+// the window ($8000-$BFFF, counted from $4000 as read_40xx counts)
+#define A78_BANKSET_SG_WINDOW \
+	virtual int maria_window_bank() const override { return m_bank; } \
+	virtual uint8_t maria_window_byte(int bank, offs_t offset) const override \
+	{ return m_rom[(offset & 0x3fff) + ((bank + (m_bank_mask / 2) + 1) * 0x4000)]; }
+
 // ======================> a78_bankset_sg_device
 
 class a78_bankset_sg_device : public a78_rom_sg_device
@@ -34,6 +41,7 @@ public:
 	// reading and writing
 	virtual uint8_t read_40xx(offs_t offset) override;
 	virtual void write_40xx(offs_t offset, uint8_t data) override;
+	A78_BANKSET_SG_WINDOW
 
 protected:
 };
@@ -49,6 +57,7 @@ public:
 	// reading and writing
 	virtual uint8_t read_40xx(offs_t offset) override;
 	virtual void write_40xx(offs_t offset, uint8_t data) override;
+	A78_BANKSET_SG_WINDOW
 	virtual uint8_t read_08xx(offs_t offset) override { return m_pokey800->read(offset & 0x0f); }
 	virtual void write_08xx(offs_t offset, uint8_t data) override { m_pokey800->write(offset & 0x0f, data); }
 
@@ -69,6 +78,7 @@ public:
 	// reading and writing
 	virtual uint8_t read_40xx(offs_t offset) override;
 	virtual void write_40xx(offs_t offset, uint8_t data) override;
+	A78_BANKSET_SG_WINDOW
 
 protected:
 };
@@ -84,6 +94,7 @@ public:
 	// reading and writing
 	virtual uint8_t read_40xx(offs_t offset) override;
 	virtual void write_40xx(offs_t offset, uint8_t data) override;
+	A78_BANKSET_SG_WINDOW
 	virtual uint8_t read_08xx(offs_t offset) override { return m_pokey800->read(offset & 0x0f); }
 	virtual void write_08xx(offs_t offset, uint8_t data) override { m_pokey800->write(offset & 0x0f, data); }
 
@@ -104,6 +115,7 @@ public:
 	// reading and writing
 	virtual uint8_t read_40xx(offs_t offset) override;
 	virtual void write_40xx(offs_t offset, uint8_t data) override;
+	A78_BANKSET_SG_WINDOW
 
 protected:
 	a78_bankset_sg_ram_device(const machine_config &mconfig, device_type type, const char *tag, device_t *owner, uint32_t clock);
