@@ -23,7 +23,9 @@ public:
 	static constexpr int AS_DMA = 0;
 
 	auto dma_wait_callback() { return m_dma_wait_cb.bind(); }
-	auto halt_callback() { return m_halt_cb.bind(); }
+	// WSYNC's latch drives MARIA's READY pin, which is SALLY's RDY: CLEAR_LINE holds the CPU
+	// on its next read cycle (its writes still go), ASSERT_LINE lets it go
+	auto ready_callback() { return m_ready_cb.bind(); }
 	auto dli_callback() { return m_dli_cb.bind(); }
 
 	void line_reset();
@@ -98,7 +100,7 @@ private:
 	required_address_space m_dmaspace;
 
 	devcb_write64 m_dma_wait_cb;
-	devcb_write_line m_halt_cb;
+	devcb_write_line m_ready_cb;
 	devcb_write_line m_dli_cb;
 };
 

@@ -93,7 +93,7 @@ atari_maria_device::atari_maria_device(const machine_config &mconfig, const char
 	, m_dma_config("dma", ENDIANNESS_LITTLE, 8, 16, 0)
 	, m_dmaspace(*this, finder_base::DUMMY_TAG, -1, 8)
 	, m_dma_wait_cb(*this)
-	, m_halt_cb(*this)
+	, m_ready_cb(*this)
 	, m_dli_cb(*this)
 {
 }
@@ -153,6 +153,7 @@ void atari_maria_device::device_reset()
 	m_vblank = 0x80;
 	m_dll = 0;
 	m_wsync = false;
+	m_ready_cb(ASSERT_LINE);
 
 	m_color_kill = false;
 	m_cwidth = false;
@@ -338,7 +339,7 @@ void atari_maria_device::draw_scanline()
 		if (maria_cycles >= DMALIMIT)
 			maria_cycles = (m_offset == 0) ? DMALIMIT + 2 : DMALIMIT - 2;
 
-		// Spin the CPU for Maria DMA, if it's not already spinning for WSYNC.
+		// Spin the CPU for Maria DMA, if it's not already held on RDY for WSYNC.
 		// MARIA generates the 6502 clock by dividing its own clock by 4. It needs to HALT and unHALT
 		// the 6502 on ths same clock phase, so MARIA will wait until its clock divides evenly by 4.
 		// To spin until an even divisor, we just round-up any would-be truncations by adding 3.
@@ -477,7 +478,7 @@ void atari_maria_device::line_reset()
 {
 	if (m_wsync)
 	{
-		m_halt_cb(CLEAR_LINE);
+		m_ready_cb(ASSERT_LINE);
 		m_wsync = false;
 	}
 	std::fill(std::begin(m_cram_dot), std::end(m_cram_dot), DOT_NONE);
@@ -602,7 +603,13 @@ void atari_maria_device::write(offs_t offset, uint8_t data)
 				m_maria_palette[4 * i] = data;
 			break;
 		case 0x04:
-			m_halt_cb(ASSERT_LINE);
+			// WSYNC pulls RDY low, not HALT (the WSYNC latch drives MARIA's READY pin, which is
+			// SALLY's RDY; DMA is what uses HALT). The NMOS 6502 ignores RDY on a write cycle,
+			// so the CPU finishes the instruction's writes and stops on its next read: an
+			// `INC WSYNC` writes $24 twice and still waits one line. (This used to park the CPU
+			// in the scheduler straight after the first write, so the second came after the
+			// release, set WSYNC again, and the CPU waited a second line.)
+			m_ready_cb(CLEAR_LINE);
 			m_wsync = true;
 			break;
 		case 0x0c: // DPPH

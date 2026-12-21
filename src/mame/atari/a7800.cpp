@@ -156,8 +156,6 @@ public:
 	}
 
 protected:
-	static constexpr int TRIGGER_HSYNC = 64717;
-
 	virtual void machine_start() override ATTR_COLD;
 	virtual void machine_reset() override ATTR_COLD;
 	virtual void device_post_load() override;
@@ -185,7 +183,6 @@ protected:
 	uint8_t riot_console_button_r();
 	void riot_button_pullup_w(uint8_t data);
 	void dma_wait_cb(uint64_t data);
-	void halt_cpu_cb(int state);
 	void dli_cb(int state);
 
 	void a7800_mem(address_map &map) ATTR_COLD;
@@ -509,14 +506,6 @@ void a7800_state::maria_w(offs_t offset, uint8_t data)
 void a7800_state::dma_wait_cb(uint64_t data)
 {
 	m_maincpu->spin_until_time(m_maincpu->cycles_to_attotime((data + 3) / 4));
-}
-
-void a7800_state::halt_cpu_cb(int state)
-{
-	if (state)
-		m_maincpu->spin_until_trigger(TRIGGER_HSYNC);
-	else
-		machine().scheduler().trigger(TRIGGER_HSYNC);
 }
 
 void a7800_state::dli_cb(int state)
@@ -2008,7 +1997,7 @@ void a7800_state::a7800_common(machine_config &config, uint32_t clock)
 	m_maria->set_addrmap(atari_maria_device::AS_DMA, &a7800_state::maria_mem);
 	m_maria->set_dmaspace_tag(m_maria, atari_maria_device::AS_DMA);
 	m_maria->dma_wait_callback().set(FUNC(a7800_state::dma_wait_cb));
-	m_maria->halt_callback().set(FUNC(a7800_state::halt_cpu_cb));
+	m_maria->ready_callback().set_inputline(m_maincpu, M6502_RDY_LINE);
 	m_maria->dli_callback().set(FUNC(a7800_state::dli_cb));
 
 	// sound hardware
