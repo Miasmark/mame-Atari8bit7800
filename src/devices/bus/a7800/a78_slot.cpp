@@ -566,6 +566,9 @@ bool a78_cart_slot_device::is_hsc_image(const uint8_t *data, uint32_t len) const
 // the image this slot last passed on to the 2600 cartridge slot
 std::string a78_cart_slot_device::s_vcs_forwarded;
 
+// the controller ports whose slot this slot gave a light gun as its default
+bool a78_cart_slot_device::s_gun_default[2];
+
 // what headerless_type() returns for an image that is not a 7800 one, or a 7800 one too
 // big to say how its board works without a header
 enum
@@ -744,6 +747,14 @@ std::pair<std::error_condition, std::string> a78_cart_slot_device::call_load()
 				osd_printf_info("It is plugged in there unless Machine Configuration says otherwise.\n");
 			}
 
+			// a light gun: the controller type of a port (the machine's slot for the port gets one
+			// by default, see default_controllers)
+			for (int port = 0; port < 2; port++)
+			{
+				if (head[55 + port] == 2)
+					osd_printf_info("This cart uses a light gun in controller port %d: one is plugged in there unless -joyport%d says otherwise.\n", port + 1, port + 1);
+			}
+
 			// the AstroCart math unit at $0420-$043F: "ACM" in bytes 59-61
 			m_astromath = head[59] == 'A' && head[60] == 'C' && head[61] == 'M';
 			if (m_astromath)
@@ -879,6 +890,45 @@ std::pair<std::error_condition, std::string> a78_cart_slot_device::verify_header
 
 
 /*-------------------------------------------------
+ default_controllers - the controller the header
+ asks for in each port (bytes 55 and 56): a light
+ gun (2) becomes the default of the machine's slot
+ for that port, so the gun is there unless the user
+ chose something for the slot (-joyport1 ""). The
+ default is taken back when the cartridge goes, or
+ when the next one does not ask (header: nullptr
+ without a header to read, as for an image from
+ the software list)
+ -------------------------------------------------*/
+
+void a78_cart_slot_device::default_controllers(const uint8_t *header) const
+{
+	static const char *const GUN = "xg1";
+
+	emu_options &options = mconfig().options();
+	for (int port = 0; port < 2; port++)
+	{
+		::slot_option *const slot = m_ctrl_slot[port] ? options.find_slot_option(m_ctrl_slot[port]) : nullptr;
+		if (!slot)
+			continue;
+
+		const bool gun = header && header[55 + port] == 2;
+		if (gun && slot->default_card_software().empty())
+		{
+			s_gun_default[port] = true;
+			slot->set_default_card_software(GUN);
+		}
+		else if (!gun && s_gun_default[port])
+		{
+			s_gun_default[port] = false;
+			if (slot->default_card_software() == GUN)
+				slot->set_default_card_software("");
+		}
+	}
+}
+
+
+/*-------------------------------------------------
  get default card software
  -------------------------------------------------*/
 
@@ -929,6 +979,8 @@ std::string a78_cart_slot_device::get_default_card_software(get_default_card_sof
 			}
 		}
 
+		default_controllers(has_header ? head : nullptr);
+
 		if (!has_header)
 			return (headerless >= 0) ? a78_get_slot(headerless) : std::string();
 
@@ -960,6 +1012,7 @@ std::string a78_cart_slot_device::get_default_card_software(get_default_card_sof
 				vcs.specify("");
 			}
 		}
+		default_controllers(nullptr);
 		return software_get_default_slot("a78_rom");
 	}
 }

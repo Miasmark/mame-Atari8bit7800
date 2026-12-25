@@ -24,7 +24,8 @@
 
     TODO:
     - the sensor's field of view, its response time and the brightness
-      it needs (tia_video_device::light_sensor) are estimates, not
+      it needs (tia_video_device::light_sensor, and the same figures in
+      atari_maria_device::light_sensor for the 7800) are estimates, not
       measurements
 
 **********************************************************************/

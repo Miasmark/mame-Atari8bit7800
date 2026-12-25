@@ -120,6 +120,17 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   It also works in 2600 mode. The AtariVox's voice is there too (see the 2600's AtariVox below).
   Like all MAME nvram, the memory's file is kept per BIOS choice (`nvram/a7800/` with the default
   BIOS, `nvram/a7800_2/` without a BIOS).
+- **XG-1 light gun** in either controller port (`-joyport1 xg1`, `-joyport2 xg1`, or Slot Devices
+  in the menu), instead of the port's joystick. A cartridge whose header asks for a light gun in a
+  port gets one there without the option (`-joyport1 ""` keeps the joystick). The trigger is on
+  pin 1 (SWCHA bit 4 for port 1, bit 0 for port 2: low while released, high while pulled) and the
+  light sensor on pin 6 (INPT4 or INPT5: low while it sees light). The sensor sees what MARIA is
+  putting out where the gun is aimed, when the beam gets there: a line either side of the aim, 12
+  MARIA clocks either side and 18 after, and only a luminance of `$C` or more (estimates, as on
+  the 2600). It also works in 2600 mode. With no gun the machine has the inputs it had, so
+  input recordings play as before; save states made before the slots existed do not load.
+  The gun is MAME's player 3 (4 in port 2): assign Lightgun X 3, Lightgun Y 3 and Trigger in
+  the input menu. Checked with a test cartridge only: no retail light gun game was run.
 
 ## Atari 2600 (`a2600`, `a2600p`)
 

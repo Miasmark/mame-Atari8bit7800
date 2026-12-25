@@ -109,6 +109,8 @@
 #include "bus/vcs/vcs_carts.h"
 #include "bus/vcs/vcs_slot.h"
 #include "bus/vcs_ctrl/atarivox.h"
+#include "bus/vcs_ctrl/ctrl.h"
+#include "bus/vcs_ctrl/xg1.h"
 #include "cpu/m6502/m6502.h"
 #include "machine/bankdev.h"
 #include "machine/i2cmem.h"
@@ -143,6 +145,7 @@ public:
 		m_io_composite(*this, "COMPOSITE"),
 		m_savekey(*this, "savekey"),
 		m_voice(*this, "voice"),
+		m_joyport(*this, "joyport%u", 1U),
 		m_cart(*this, "cartslot"),
 		m_screen(*this, "screen"),
 		m_palette(*this, "palette"),
@@ -182,6 +185,7 @@ protected:
 	uint8_t riot_joystick_r();
 	void riot_joystick_w(uint8_t data);
 	bool savekey_in_port2();
+	bool light_sense(int x255, int y255);
 	uint8_t riot_console_button_r();
 	void riot_button_pullup_w(uint8_t data);
 	void dma_wait_cb(uint64_t data);
@@ -247,6 +251,7 @@ protected:
 	optional_ioport m_io_composite;     // NTSC only
 	required_device<i2cmem_device> m_savekey;
 	required_device<atarivox_voice_device> m_voice;
+	required_device_array<vcs_control_port_device, 2> m_joyport;    // empty: the joysticks above
 	required_device<a78_cart_slot_device> m_cart;
 	required_device<screen_device> m_screen;
 	required_device<palette_device> m_palette;
@@ -287,6 +292,13 @@ uint8_t a7800_state::riot_joystick_r()
 {
 	uint8_t data = m_io_joysticks->read();
 
+	// a controller in a port's slot (-joyport1 xg1, the light gun) takes the port's four lines
+	// from the joystick: the XG-1's trigger is on pin 1, where a joystick has Up
+	if (m_joyport[0]->exists())
+		data = (data & 0x0f) | ((m_joyport[0]->read_joy() & 0x0f) << 4);
+	if (m_joyport[1]->exists())
+		data = (data & 0xf0) | (m_joyport[1]->read_joy() & 0x0f);
+
 	// a SaveKey or AtariVox in port 2: SDA on pin 3, low when the console or the EEPROM holds it low,
 	// SCL on pin 4 as the console drives it, and the AtariVox's buffer, low while half full, on pin 2
 	if (savekey_in_port2())
@@ -315,18 +327,51 @@ void a7800_state::riot_joystick_w(uint8_t data)
 
 	// the AtariVox's speech on pin 1
 	m_voice->line_w(savekey_in_port2() ? BIT(data, 0) : 1);
+
+	m_joyport[0]->joy_w(data >> 4);
+	m_joyport[1]->joy_w(data & 0x0f);
 }
 
 // a SaveKey (or an AtariVox: the same memory, and a voice) in controller port 2 instead of a
 // joystick: as set in the Machine Configuration, or, on Auto, when the cartridge's header asks for one
+// (a controller in the port's slot, -joyport2, has the port to itself)
 bool a7800_state::savekey_in_port2()
 {
+	if (m_joyport[1]->exists())
+		return false;
+
 	switch (m_io_port2->read())
 	{
 	case 1:  return false;
 	case 2:  return true;
 	default: return has_7800_cart() && m_cart->game_slot().wants_savekey();
 	}
+}
+
+// The light sensor of a gun in a controller port's slot (the XG-1, on pin 6: INPT4 or INPT5),
+// aimed at a crosshair, 0-255 across and down the visible picture. It sees what MARIA is putting
+// out where it is aimed, when the beam gets there: the beam's line is the screen's, its place in
+// the line the CPU's own time since the line's reset, as for the colour registers. In 2600 mode
+// the TIA has the beam and the picture, as in the 2600 driver.
+bool a7800_state::light_sense(int x255, int y255)
+{
+	const rectangle &visarea = m_screen->visible_area();
+	const int x = visarea.left() + x255 * visarea.width() / 256;
+	const int y = visarea.top() + y255 * visarea.height() / 256;
+	if (m_vcs_mode)
+		return m_tia_video->light_sensor(x, y);
+
+	int line = m_screen->vpos();
+	int beam = beam_column();
+	if (beam >= 322)
+		line--;         // the CPU is a few cycles past the end of the line (its reset is yet to come)
+	else if (beam < 0)
+	{
+		// the horizontal blank a line starts with: the end of the line above still glows
+		line--;
+		beam += 454;
+	}
+	return m_maria->light_sensor(x, y, line, beam);
 }
 
 uint8_t a7800_state::riot_console_button_r()
@@ -374,20 +419,39 @@ uint8_t a7800_state::tia_r(offs_t offset)
 		/* Even though the 7800 doesn't use the TIA graphics the collision registers should
 		 still return a reasonable value */
 		return 0x00;
+
+	// INPT0-3, pins 5 and 9 of the ports: a joystick's two buttons. A controller in a port's slot
+	// (the XG-1 light gun) leaves them to the console's pull-downs
 	case 0x08:
+		if (m_joyport[0]->exists())
+			return 0x00;
 		return ((m_io_buttons->read() & 0x02) << 6);
 	case 0x09:
+		if (m_joyport[0]->exists())
+			return 0x00;
 		return ((m_io_buttons->read() & 0x08) << 4);
 	case 0x0a:
+		if (m_joyport[1]->exists())
+			return 0x00;
 		return ((m_io_buttons->read() & 0x01) << 7);
 	case 0x0b:
+		if (m_joyport[1]->exists())
+			return 0x00;
 		return ((m_io_buttons->read() & 0x04) << 5);
+
+	// INPT4 and INPT5, pin 6: a joystick's button, or the light sensor of a gun in the port's slot,
+	// low while it sees light (and held high, like the button, while the RIOT drives pin 6 for a
+	// two-button controller)
 	case 0x0c:
+		if (m_joyport[0]->exists())
+			return (!BIT(m_joyport[0]->read_joy(), 5) && m_p1_one_button) ? 0x00 : 0x80;
 		if (((m_io_buttons->read() & 0x08) || (m_io_buttons->read() & 0x02)) && m_p1_one_button)
 			return 0x00;
 		else
 			return 0x80;
 	case 0x0d:
+		if (m_joyport[1]->exists())
+			return (!BIT(m_joyport[1]->read_joy(), 5) && m_p2_one_button) ? 0x00 : 0x80;
 		if (((m_io_buttons->read() & 0x01) || (m_io_buttons->read() & 0x04)) && m_p2_one_button)
 			return 0x00;
 		else
@@ -719,6 +783,13 @@ void a7800_state::maria_mem(address_map &map)
 /***************************************************************************
     INPUT PORTS
 ***************************************************************************/
+
+// What a controller port's slot takes instead of the port's joystick below (-joyport1, -joyport2).
+// With nothing in the slots, the default, the machine has no inputs but those below.
+void a7800_control_port_devices(device_slot_interface &device)
+{
+	device.option_add("xg1", ATARI_XG1);
+}
 
 static INPUT_PORTS_START( a7800 )
 	PORT_START("JOYSTICKS")
@@ -2026,6 +2097,16 @@ void a7800_state::a7800_common(machine_config &config, uint32_t clock)
 	I2C_24C256(config, m_savekey);  // a SaveKey in port 2
 	ATARIVOX_VOICE(config, m_voice, atarivox_voice_device::CLOCK).add_route(ALL_OUTPUTS, "mono", 1.00);    // and an AtariVox's voice
 	m_cart->set_vcs_image("cartridge2600");
+
+	// the controller ports' slots. Empty, a port has its joystick (and port 2 its Machine
+	// Configuration setting); -joyport1 xg1 puts a light gun in port 1 instead, and a cartridge
+	// whose header asks for a gun in a port makes it that slot's default
+	for (auto &port : m_joyport)
+	{
+		VCS_CONTROL_PORT(config, port, a7800_control_port_devices, nullptr);
+		port->set_light_sense_callback(FUNC(a7800_state::light_sense));
+	}
+	m_cart->set_controller_slots("joyport1", "joyport2");
 
 	// 2600 mode: the 2600's bus, its cartridge slot (-cart2600) and the TIA's video
 	ADDRESS_MAP_BANK(config, m_vcsbus).set_map(&a7800_state::vcs_bus_map).set_options(ENDIANNESS_LITTLE, 8, 13, 0x2000);

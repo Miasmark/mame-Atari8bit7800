@@ -348,6 +348,38 @@ void atari_maria_device::draw_scanline()
 }
 
 
+// The two MARIA clocks of one line RAM pixel of the line MARIA drew last, as colours, in the
+// read mode CTRL holds now
+void atari_maria_device::pixel_colors(int pixelx, uint16_t &first, uint16_t &second) const
+{
+	const uint8_t pixel_cell = m_line_ram[m_active_buffer ^ 1][pixelx]; // the line drawn on the previous DMA
+
+	uint8_t d;
+	switch (m_rm)
+	{
+		case 0x00:  /* 160A, 160B */
+		case 0x01:  /* 160A, 160B */
+			first = m_maria_palette[pixel_cell];
+			second = m_maria_palette[pixel_cell];
+			break;
+
+		case 0x02: /* 320B, 320D */
+			d = (pixel_cell & 0x10) | (pixel_cell & 0x02) | ((pixel_cell >> 3) & 1); // b4 0 0 b1 b3
+			first = m_maria_palette[d];
+			d = (pixel_cell & 0x10) | ((pixel_cell << 1) & 0x02) | ((pixel_cell >> 2) & 1); // b4 0 0 b0 b2
+			second = m_maria_palette[d];
+			break;
+
+		case 0x03:  /* 320A, 320C */
+			d = (pixel_cell & 0x1c) | (pixel_cell & 0x02); // b4 b3 b2 b1 0
+			first = m_maria_palette[d];
+			d = (pixel_cell & 0x1c) | ((pixel_cell << 1) & 0x02); // b4 b3 b2 b0 0
+			second = m_maria_palette[d];
+			break;
+	}
+}
+
+
 // The line MARIA drew last is shown one pixel at a time (the driver calls this every half CPU
 // cycle across the visible part of the line), so a register write in the middle of a scanline
 // shows up in the middle of it.
@@ -355,34 +387,7 @@ void atari_maria_device::display_visible(int pixelx)
 {
 	uint16_t *const scanline = &m_bitmap.pix(screen().vpos());
 
-	const uint8_t standby_buffer = m_active_buffer ^ 1; // the line drawn on the previous DMA
-
-	uint8_t d, pixel_cell;
-	switch (m_rm)
-	{
-		case 0x00:  /* 160A, 160B */
-		case 0x01:  /* 160A, 160B */
-			pixel_cell = m_line_ram[standby_buffer][pixelx];
-			scanline[2 * pixelx] = m_maria_palette[pixel_cell];
-			scanline[2 * pixelx + 1] = m_maria_palette[pixel_cell];
-			break;
-
-		case 0x02: /* 320B, 320D */
-			pixel_cell = m_line_ram[standby_buffer][pixelx];
-			d = (pixel_cell & 0x10) | (pixel_cell & 0x02) | ((pixel_cell >> 3) & 1); // b4 0 0 b1 b3
-			scanline[2 * pixelx] = m_maria_palette[d];
-			d = (pixel_cell & 0x10) | ((pixel_cell << 1) & 0x02) | ((pixel_cell >> 2) & 1); // b4 0 0 b0 b2
-			scanline[2 * pixelx + 1] = m_maria_palette[d];
-			break;
-
-		case 0x03:  /* 320A, 320C */
-			pixel_cell = m_line_ram[standby_buffer][pixelx];
-			d = (pixel_cell & 0x1c) | (pixel_cell & 0x02); // b4 b3 b2 b1 0
-			scanline[2 * pixelx] = m_maria_palette[d];
-			d = (pixel_cell & 0x1c) | ((pixel_cell << 1) & 0x02); // b4 b3 b2 b0 0
-			scanline[2 * pixelx + 1] = m_maria_palette[d];
-			break;
-	}
+	pixel_colors(pixelx, scanline[2 * pixelx], scanline[2 * pixelx + 1]);
 
 	show_cram_access(scanline, 2 * pixelx);
 	show_cram_access(scanline, 2 * pixelx + 1);
@@ -393,6 +398,41 @@ void atari_maria_device::display_visible(int pixelx)
 		scanline[2 * pixelx + 1] &= 0x0f;
 	}
 	m_shown = pixelx + 1;
+}
+
+
+// A light gun's photodiode, aimed at MARIA clock `x` (0-319) of the picture on line `y` of the
+// screen, while the beam is at MARIA clock `beam` of line `line`: it sees light while the beam is
+// close to that spot and is drawing something bright there, and for a short while after it has
+// moved on (phosphor glow and the sensor's own response). The figures are the ones the TIA's
+// sensor uses (tia_video_device::light_sensor), in MARIA clocks, two a colour clock, and are
+// estimates like them: a line either side of the aim, 12 clocks either side, 18 clocks of glow,
+// and a luminance of 12 of 15 ($xC-$xF). A dark picture, the blanked border and vertical blank
+// give no light. The CPU runs ahead of the display, so the pixels not yet put out come from the
+// line RAM (a colour register access that shows there, cram_access, is not looked at).
+bool atari_maria_device::light_sensor(int x, int y, int line, int beam) const
+{
+	constexpr int SENSOR_LINES = 1;
+	constexpr int SENSOR_WIDTH = 12;
+	constexpr int SENSOR_GLOW = 18;
+	constexpr int SENSOR_LUMA = 12;
+
+	if (m_vblank || line < y - SENSOR_LINES || line > y + SENSOR_LINES || line < 0 || line >= m_bitmap.height())
+		return false;
+
+	uint16_t const *const scanline = &m_bitmap.pix(line);
+	const int last = std::min({ beam, x + SENSOR_WIDTH, PICTURE_CLOCKS - 1 });
+	for (int col = std::max({ beam - SENSOR_GLOW, x - SENSOR_WIDTH, 0 }); col <= last; col++)
+	{
+		uint16_t color[2] = { 0, 0 };
+		if (col / 2 < m_shown)
+			color[col & 1] = scanline[col];
+		else
+			pixel_colors(col / 2, color[0], color[1]);
+		if ((color[col & 1] & 0x0f) >= SENSOR_LUMA)
+			return true;
+	}
+	return false;
 }
 
 

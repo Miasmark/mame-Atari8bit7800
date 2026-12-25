@@ -162,6 +162,10 @@ public:
 	// the image option of the 2600 cartridge slot, to which a 2600 image put in this slot goes
 	void set_vcs_image(const char *name) { m_vcs_image = name; }
 
+	// the machine's slots for controller ports 1 and 2: a cartridge whose header asks for a light
+	// gun in a port (controller type 2) makes an XG-1 that slot's default
+	void set_controller_slots(const char *port1, const char *port2) { m_ctrl_slot[0] = port1; m_ctrl_slot[1] = port2; }
+
 	int get_cart_type() { return m_type; }
 	bool wants_savekey() const { return m_savekey; }  // the header asks for a SaveKey or AtariVox in port 2
 	bool has_cart() { return m_cart != nullptr; }
@@ -200,6 +204,7 @@ private:
 	int headerless_type(const uint8_t *data, uint32_t len) const;
 	bool is_hsc_image(const uint8_t *data, uint32_t len) const;
 	void alloc_board_memory();
+	void default_controllers(const uint8_t *header) const;
 
 	device_a78_cart_interface *m_cart;
 	int m_type;
@@ -211,6 +216,8 @@ private:
 	a78_astromath m_math;
 	const char *m_origin; // how the board was told, for the user interface
 	static std::string s_vcs_forwarded;
+	const char *m_ctrl_slot[2] = { nullptr, nullptr };
+	static bool s_gun_default[2];
 };
 
 

@@ -40,6 +40,10 @@ public:
 	// read as empty (see read_dl); they belong in console RAM
 	void set_cart_ram_window(offs_t lo, offs_t hi) { m_cart_ram_lo = lo; m_cart_ram_hi = hi; m_dl_warned = false; }
 
+	// a light gun aimed at MARIA clock x (0-319) of screen line y: does its sensor see light, with
+	// the beam at MARIA clock `beam` of screen line `line`?
+	bool light_sensor(int x, int y, int line, int beam) const;
+
 	uint8_t read(offs_t offset);
 	void write(offs_t offset, uint8_t data);
 
@@ -61,6 +65,7 @@ private:
 	void show_cram_access(uint16_t *scanline, int col);
 
 	void draw_scanline();
+	void pixel_colors(int pixelx, uint16_t &first, uint16_t &second) const;
 	bool is_holey(offs_t addr);
 	int write_line_ram(offs_t addr, uint8_t offset, uint8_t pal);
 
