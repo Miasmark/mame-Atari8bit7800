@@ -135,13 +135,24 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   in the menu), instead of the port's joystick. A cartridge whose header asks for a light gun in a
   port gets one there without the option (`-joyport1 ""` keeps the joystick). The trigger is on
   pin 1 (SWCHA bit 4 for port 1, bit 0 for port 2: low while released, high while pulled) and the
-  light sensor on pin 6 (INPT4 or INPT5: low while it sees light). The sensor sees what MARIA is
-  putting out where the gun is aimed, when the beam gets there: a line either side of the aim, 12
-  MARIA clocks either side and 18 after, and only a luminance of `$C` or more (estimates, as on
-  the 2600). It also works in 2600 mode. With no gun the machine has the inputs it had, so
-  input recordings play as before; save states made before the slots existed do not load.
-  The gun is MAME's player 3 (4 in port 2): assign Lightgun X 3, Lightgun Y 3 and Trigger in
-  the input menu. Checked with a test cartridge only: no retail light gun game was run.
+  light sensor on pin 6 (INPT4 or INPT5: low while it sees light). The sensor sees a round spot
+  of what MARIA puts out, 15 lines above and below the aim and 18 MARIA clocks either side of
+  it, and answers late: the line goes low 57 clocks after the beam has drawn something bright in
+  the spot (a luminance of `$C` or more) and stays low until 28 clocks after the last of it. So
+  on a white screen the first answer is 15 lines above the aim and 53 clocks (26 pixels) after
+  the beam has passed the aim's column, and for an aim at the right edge it is in horizontal
+  blank. These figures are fitted to Crossbow's light gun kernel (from its original source,
+  `BM/GUNXBOW.S`), whose constants Atari set on a console: transcribed into a test cartridge, it
+  now puts its shot on the aimed line and within 3 pixels of the aim (it was 14 lines low and
+  29 pixels left with the first figures, which had the sensor answer as the beam passed, a line
+  either side of the aim). The Pocket core's gun (48 clocks late for 64, on the lines 14 to 7
+  above the aim) agrees within a few clocks and a line. A game's own gun code must expect a real
+  gun's answer, then: early by 15 lines, late by 26 pixels, on some 30 lines. In 2600 mode the
+  TIA's sensor is as it was (the beam at the aim, a line either side: an estimate). With no gun
+  the machine has the inputs it had, so input recordings play as before; save states made before
+  the slots existed do not load. The gun is MAME's player 3 (4 in port 2): assign Lightgun X 3,
+  Lightgun Y 3 and Trigger in the input menu. No retail light gun game was run: no ROM was at
+  hand, only Crossbow's gun routine built from its source.
 
 ## Atari 2600 (`a2600`, `a2600p`)
 

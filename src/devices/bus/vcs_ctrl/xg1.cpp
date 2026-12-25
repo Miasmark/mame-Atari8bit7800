@@ -15,7 +15,10 @@
     Pin 6 (Button): light sensor, low while the photodiode sees light,
     i.e. while the beam is drawing something bright where the gun points.
     Games poll it all along the scanlines (7800 Sentinel reads it every 5
-    cycles) to find where the beam was when it went low.
+    cycles) to find where the beam was when it went low. The photodiode
+    sees a spot some 30 lines across and its amplifier answers late: 7800
+    Crossbow puts its shot 15 lines below the first line that answers and
+    27 pixels left of the read that first sees it.
     Pins 7 and 8: power for the sensor's amplifier.
 
     The sensing itself is left to the machine (see
@@ -24,9 +27,12 @@
 
     TODO:
     - the sensor's field of view, its response time and the brightness
-      it needs (tia_video_device::light_sensor, and the same figures in
-      atari_maria_device::light_sensor for the 7800) are estimates, not
-      measurements
+      it needs are not measurements. The 7800's
+      (atari_maria_device::light_sensor) are fitted to 7800 Crossbow's
+      gun kernel, which was tuned on a console; the brightness is an
+      estimate. The 2600's (tia_video_device::light_sensor: the beam
+      within a line and 6 colour clocks of the aim, no delay) are
+      estimates still: no 2600 gun game's code was read
 
 **********************************************************************/
 

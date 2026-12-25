@@ -358,10 +358,16 @@ bool a7800_state::savekey_in_port2()
 }
 
 // The light sensor of a gun in a controller port's slot (the XG-1, on pin 6: INPT4 or INPT5),
-// aimed at a crosshair, 0-255 across and down the visible picture. It sees what MARIA is putting
-// out where it is aimed, when the beam gets there: the beam's line is the screen's, its place in
-// the line the CPU's own time since the line's reset, as for the colour registers. In 2600 mode
-// the TIA has the beam and the picture, as in the 2600 driver.
+// aimed at a crosshair, 0-255 across and down the visible picture. It answers to what MARIA put
+// out around its aim a little while ago (atari_maria_device::light_sensor), so MARIA is told
+// where the beam is: the line, and the MARIA clock of that line's picture, which for the
+// horizontal blank at a line's start is past the end of the picture of the line above. The
+// clock is the CPU's own time since the line reset the driver saw last, as for the colour
+// registers, and the line is that reset's. It is not always the screen's line at the CPU's time:
+// a CPU cycle that starts less than a cycle before a line's end is run after the timer at that
+// end, so the reset is the next line's already while the screen still says the old line (and
+// the screen's line turns half a MARIA clock before the reset). In 2600 mode the TIA has the
+// beam and the picture, as in the 2600 driver.
 bool a7800_state::light_sense(int x255, int y255)
 {
 	const rectangle &visarea = m_screen->visible_area();
@@ -370,17 +376,20 @@ bool a7800_state::light_sense(int x255, int y255)
 	if (m_vcs_mode)
 		return m_tia_video->light_sensor(x, y);
 
-	int line = m_screen->vpos();
+	// whole lines from the reset to the CPU's time, as the screen counts them: -1, 0 or 1
+	const attoseconds_t scan = m_screen->scan_period().as_attoseconds();
+	const attoseconds_t since = (m_maincpu->local_time() - m_line_start).as_attoseconds() + m_screen->pixel_period().as_attoseconds() / 2;
+	const int ahead = (since >= 0) ? int(since / scan) : -int((scan - 1 - since) / scan);
+	int line = m_screen->vpos() - ahead;
+
 	int beam = beam_column();
-	if (beam >= 322)
-		line--;         // the CPU is a few cycles past the end of the line (its reset is yet to come)
-	else if (beam < 0)
+	const bool above = beam < 0;
+	if (above)
 	{
-		// the horizontal blank a line starts with: the end of the line above still glows
 		line--;
 		beam += 454;
 	}
-	return m_maria->light_sensor(x, y, line, beam);
+	return m_maria->light_sensor(x, y, line, beam, above);
 }
 
 uint8_t a7800_state::riot_console_button_r()

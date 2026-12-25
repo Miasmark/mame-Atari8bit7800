@@ -40,9 +40,10 @@ public:
 	// read as empty (see read_dl); they belong in console RAM
 	void set_cart_ram_window(offs_t lo, offs_t hi) { m_cart_ram_lo = lo; m_cart_ram_hi = hi; m_dl_warned = false; }
 
-	// a light gun aimed at MARIA clock x (0-319) of screen line y: does its sensor see light, with
-	// the beam at MARIA clock `beam` of screen line `line`?
-	bool light_sensor(int x, int y, int line, int beam) const;
+	// a light gun aimed at MARIA clock x (0-319) of screen line y: is its sensor line low, with the
+	// beam at MARIA clock `beam` of screen line `line` (320 and up: the horizontal blank after
+	// it)? `drawn`: that line is all in the bitmap
+	bool light_sensor(int x, int y, int line, int beam, bool drawn) const;
 
 	uint8_t read(offs_t offset);
 	void write(offs_t offset, uint8_t data);

@@ -60,6 +60,9 @@
 
 #include "logmacro.h"
 
+#include <algorithm>
+#include <cmath>
+
 #define LOGUNK(...)    LOGMASKED(LOG_UNK,   __VA_ARGS__)
 #define LOGVIDEO(...)  LOGMASKED(LOG_VIDEO, __VA_ARGS__)
 #define LOGCTRL(...)   LOGMASKED(LOG_CTRL,  __VA_ARGS__)
@@ -402,30 +405,58 @@ void atari_maria_device::display_visible(int pixelx)
 
 
 // A light gun's photodiode, aimed at MARIA clock `x` (0-319) of the picture on line `y` of the
-// screen, while the beam is at MARIA clock `beam` of line `line`: it sees light while the beam is
-// close to that spot and is drawing something bright there, and for a short while after it has
-// moved on (phosphor glow and the sensor's own response). The figures are the ones the TIA's
-// sensor uses (tia_video_device::light_sensor), in MARIA clocks, two a colour clock, and are
-// estimates like them: a line either side of the aim, 12 clocks either side, 18 clocks of glow,
-// and a luminance of 12 of 15 ($xC-$xF). A dark picture, the blanked border and vertical blank
-// give no light. The CPU runs ahead of the display, so the pixels not yet put out come from the
-// line RAM (a colour register access that shows there, cram_access, is not looked at).
-bool atari_maria_device::light_sensor(int x, int y, int line, int beam) const
+// screen, while the beam is at MARIA clock `beam` of line `line`: clocks from the picture's left
+// edge, so 320 and up is the horizontal blank after it. `drawn` says the whole of that line is
+// in the bitmap; if not, the display is still putting it out, and the pixels it has not got to
+// (the CPU runs ahead of it) come from the line RAM (a colour register access that shows there,
+// cram_access, is not looked at).
+//
+// The gun's lens shows the photodiode a round spot of the screen, not a point, and its amplifier
+// answers late. So the sensor line goes low SENSOR_DELAY clocks after the beam has drawn something
+// bright inside the spot, and stays low until SENSOR_HOLD clocks after the last of it. The spot
+// reaches SPOT_LINES lines above and below the aim and is as wide on the glass (a line is about
+// 1.17 MARIA clocks high): on a line `dy` from the aim it is the circle's chord. On a white
+// screen the answer therefore starts 15 lines above the aim, 53 clocks after the beam has
+// passed the aim's column; it comes earlier and lasts longer on each line down to the aim's own
+// (39 clocks after, for 65), and for an aim at the right edge all of it is in horizontal blank.
+//
+// The figures are fitted to the light gun kernel of Crossbow (BM/GUNXBOW.S of its source, Dave
+// Staugas, 1988), whose constants Atari set on a console until the shot landed on the aim. It
+// puts the shot 15 lines below the first line that answers and 27 pixels left of the sample
+// that first reads low, then reads once on each of up to nine lines below, two pixels further
+// left each time, and takes a pixel off for each read that is still low. That is exact for an
+// answer that begins a pixel earlier on each line down; this spot's begins 6 pixels earlier over
+// those nine lines. Run here, it puts the shot on the aimed line and within 3 pixels of the aim
+// (4 in the leftmost 10 pixels, where part of the spot is off the picture). The Pocket core's gun, set by eye on retail games, answers 48 clocks
+// late for 64, on the lines 14 to 7 above the aim: this spot's answer on those lines begins 50
+// to 41 clocks late. The hold makes the answer 65 clocks long on the aim's line and 37 on the
+// spot's first; Crossbow's kernel reads every 22. A luminance of 12 of 15 ($xC-$xF) is light,
+// as for the TIA's sensor (Crossbow flashes $0E). MSTAT's vertical blank and the blanked border
+// are dark.
+bool atari_maria_device::light_sensor(int x, int y, int line, int beam, bool drawn) const
 {
-	constexpr int SENSOR_LINES = 1;
-	constexpr int SENSOR_WIDTH = 12;
-	constexpr int SENSOR_GLOW = 18;
+	constexpr int SPOT_LINES = 15;
+	constexpr int SPOT_CLOCKS = 18;
+	constexpr int SENSOR_DELAY = 57;
+	constexpr int SENSOR_HOLD = 28;
 	constexpr int SENSOR_LUMA = 12;
 
-	if (m_vblank || line < y - SENSOR_LINES || line > y + SENSOR_LINES || line < 0 || line >= m_bitmap.height())
+	// the spot's lines, less those of MSTAT's vertical blank: the frame's first 16 and last 5
+	const int dy = line - y;
+	if (dy < -SPOT_LINES || dy > SPOT_LINES || line < 16 || line >= m_bitmap.height() - 5)
 		return false;
 
+	// half the chord of a circle of SPOT_LINES + 1/2 lines' radius: 18 clocks on the aim's line,
+	// 4 on the 15th from it
+	constexpr int DIAMETER = 2 * SPOT_LINES + 1;
+	const int half = int(SPOT_CLOCKS * std::sqrt(1.0 - double(4 * dy * dy) / (DIAMETER * DIAMETER)));
+
 	uint16_t const *const scanline = &m_bitmap.pix(line);
-	const int last = std::min({ beam, x + SENSOR_WIDTH, PICTURE_CLOCKS - 1 });
-	for (int col = std::max({ beam - SENSOR_GLOW, x - SENSOR_WIDTH, 0 }); col <= last; col++)
+	const int last = std::min({ beam - SENSOR_DELAY, x + half, PICTURE_CLOCKS - 1 });
+	for (int col = std::max({ beam - SENSOR_DELAY - SENSOR_HOLD, x - half, 0 }); col <= last; col++)
 	{
 		uint16_t color[2] = { 0, 0 };
-		if (col / 2 < m_shown)
+		if (drawn || col / 2 < m_shown)
 			color[col & 1] = scanline[col];
 		else
 			pixel_colors(col / 2, color[0], color[1]);
