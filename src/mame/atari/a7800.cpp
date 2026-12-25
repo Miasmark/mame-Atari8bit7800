@@ -526,8 +526,10 @@ void a7800_state::tia_w(offs_t offset, uint8_t data)
 // console, counts BIT INPT4 as 3 1/2 cycles, and its line of 15 of them comes to 113 1/2 only so).
 // The CPU here runs whole cycles, so the half is kept: every second slow access costs a cycle,
 // stolen as DMA's cycles are, and between the two the CPU is half a cycle (2 MARIA clocks) later
-// than its clock says, which beam_column() counts. An access from outside the CPU's run (a
-// script, the debugger) costs nothing. In 2600 mode every cycle is at 1.19 MHz (apply_mode).
+// than its clock says, which beam_column() counts; a WSYNC spends it in its wait (halt_cpu_cb).
+// An access from outside the CPU's run (a script between frames, the debugger) costs nothing;
+// one a script makes from inside a tap, while the CPU runs, is charged like the CPU's own. In
+// 2600 mode every cycle is at 1.19 MHz (apply_mode).
 void a7800_state::slow_access()
 {
 	if (m_vcs_mode || machine().side_effects_disabled() || !m_maincpu->executing())
@@ -659,7 +661,14 @@ void a7800_state::dma_wait_cb(uint64_t data)
 void a7800_state::halt_cpu_cb(int state)
 {
 	if (state)
+	{
+		// WSYNC: the CPU stands still until the line's reset and goes on at a cycle of its clock
+		// there, so half a cycle owed for a slow access (slow_access) is spent in the wait.
+		// Carried over the wait, it put every TIA read after a WSYNC 2 MARIA clocks later
+		// than with nothing owed
+		m_slow_half = false;
 		m_maincpu->spin_until_trigger(TRIGGER_HSYNC);
+	}
 	else
 		machine().scheduler().trigger(TRIGGER_HSYNC);
 }

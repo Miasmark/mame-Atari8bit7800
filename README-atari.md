@@ -102,7 +102,8 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   113.5 cycles of a scan line only so, and now holds its place against the beam for 200 lines.
   The CPU runs whole cycles here, so every second such access takes a whole cycle more; between
   the two the driver knows the CPU is half a cycle on, and places colour register accesses and a
-  light gun's reads by that. 2600 mode is as it was. Save states from before do not load.
+  light gun's reads by that; a `WSYNC` spends the half in its wait, so the reads after it are
+  where they are with nothing owed. 2600 mode is as it was. Save states from before do not load.
 - **Composite Video** (Machine Configuration, NTSC): MARIA's colour and luma codes go through an
   NTSC encoder and a television's decoder, a clock-for-clock C++ port of MiSTer's core's
   (`composite_out.sv`, `composite_decoder.sv`, Jamie Blanks, MIT; checked sample for sample against
