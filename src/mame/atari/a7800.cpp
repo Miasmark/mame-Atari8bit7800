@@ -170,6 +170,14 @@ protected:
 	uint8_t tia_r(offs_t offset);
 	uint8_t bankram_window_r(offs_t offset);
 	void tia_w(offs_t offset, uint8_t data);
+	// the CPU's own accesses to the TIA and the RIOT in 7800 mode: MARIA slows its clock for them
+	uint8_t cpu_tia_r(offs_t offset);
+	void cpu_tia_w(offs_t offset, uint8_t data);
+	uint8_t cpu_riot_io_r(offs_t offset);
+	void cpu_riot_io_w(offs_t offset, uint8_t data);
+	uint8_t cpu_riot_ram_r(offs_t offset);
+	void cpu_riot_ram_w(offs_t offset, uint8_t data);
+	void slow_access();
 	virtual void a7800_palette(palette_device &palette) const ATTR_COLD;
 	void update_palette();
 	TIMER_DEVICE_CALLBACK_MEMBER(interrupt);
@@ -224,6 +232,7 @@ protected:
 	emu_timer *m_visible_timer = nullptr;
 	emu_timer *m_mstat_timer = nullptr;
 	attotime m_line_start;          // when the line began (MARIA's line reset)
+	bool m_slow_half = false;       // the CPU is half a cycle later than its clock says (slow_access)
 	a7800_composite m_composite;    // the Composite Video setting's encoder and decoder
 	int m_composite_y = -2;         // the last line it decoded
 	void composite_update(bitmap_rgb32 &bitmap, const rectangle &cliprect);
@@ -499,6 +508,69 @@ void a7800_state::tia_w(offs_t offset, uint8_t data)
 }
 
 
+// A CPU cycle on the TIA or the RIOT, in 7800 mode. MARIA makes the CPU's clock from its own, 2
+// MARIA clocks a phase (1.79 MHz), but 3 a phase while the address is the TIA's or the RIOT's
+// (1.19 MHz): the access's phase 2 is a clock longer and so is the phase 1 after it. That is half
+// a CPU cycle more for every such cycle, read or write, a dummy one too, and always the same: the
+// divider is reloaded, there is no second clock to wait for (the Pocket core's maria.sv, the
+// processor clock divider, and control.sv's chip selects; Crossbow's gun kernel, tuned on a
+// console, counts BIT INPT4 as 3 1/2 cycles, and its line of 15 of them comes to 113 1/2 only so).
+// The CPU here runs whole cycles, so the half is kept: every second slow access costs a cycle,
+// stolen as DMA's cycles are, and between the two the CPU is half a cycle (2 MARIA clocks) later
+// than its clock says, which beam_column() counts. An access from outside the CPU's run (a
+// script, the debugger) costs nothing. In 2600 mode every cycle is at 1.19 MHz (apply_mode).
+void a7800_state::slow_access()
+{
+	if (m_vcs_mode || machine().side_effects_disabled() || !m_maincpu->executing())
+		return;
+
+	if (m_slow_half)
+		m_maincpu->spin_until_time(m_maincpu->cycles_to_attotime(2));    // this cycle and one more
+	m_slow_half = !m_slow_half;
+}
+
+uint8_t a7800_state::cpu_tia_r(offs_t offset)
+{
+	const uint8_t data = tia_r(offset);     // a light gun's sensor is read where the beam is now
+	slow_access();
+	return data;
+}
+
+void a7800_state::cpu_tia_w(offs_t offset, uint8_t data)
+{
+	tia_w(offset, data);
+	slow_access();
+}
+
+// The RIOT's registers and RAM are its own maps' handlers: they are reached through the 2600 bus,
+// which has them at the 6507's addresses ($0280-$029F, $0080-$00FF)
+uint8_t a7800_state::cpu_riot_io_r(offs_t offset)
+{
+	const uint8_t data = m_vcsbus->read8(0x0280 | offset);
+	slow_access();
+	return data;
+}
+
+void a7800_state::cpu_riot_io_w(offs_t offset, uint8_t data)
+{
+	m_vcsbus->write8(0x0280 | offset, data);
+	slow_access();
+}
+
+uint8_t a7800_state::cpu_riot_ram_r(offs_t offset)
+{
+	const uint8_t data = m_vcsbus->read8(0x0080 | offset);
+	slow_access();
+	return data;
+}
+
+void a7800_state::cpu_riot_ram_w(offs_t offset, uint8_t data)
+{
+	m_vcsbus->write8(0x0080 | offset, data);
+	slow_access();
+}
+
+
 // TIMERS
 
 TIMER_DEVICE_CALLBACK_MEMBER(a7800_state::interrupt)
@@ -549,11 +621,11 @@ TIMER_CALLBACK_MEMBER(a7800_state::maria_startdma)
 
 // Where the beam is when the CPU accesses MARIA: the MARIA clock of the picture (0-319) at the start
 // of the access's phase 2. The picture starts 33.5 CPU cycles into the line; the CPU's local time is
-// the start of the access's cycle.
+// the start of the access's cycle, less the half cycle a slow access has put it back (slow_access).
 int a7800_state::beam_column()
 {
 	const attotime since = m_maincpu->local_time() - m_line_start;
-	return int(since.as_ticks(m_clock / 2)) - 134 + 2;
+	return int(since.as_ticks(m_clock / 2)) - 134 + 2 + (m_slow_half ? 2 : 0);
 }
 
 uint8_t a7800_state::maria_r(offs_t offset)
@@ -597,10 +669,11 @@ void a7800_state::dli_cb(int state)
 void a7800_state::a7800_mem(address_map &map)
 {
 	map(0x0000, 0x01ff).mirror(0x2000).ram().share("ram_2000"); // 0x40-0xff, 0x140-0x1ff are mirrors of second 6116 chip
-	map(0x0000, 0x001f).mirror(0x300).rw(FUNC(a7800_state::tia_r), FUNC(a7800_state::tia_w));
+	// the TIA and the RIOT (its ports and its RAM, with their mirrors) are the slow accesses
+	map(0x0000, 0x001f).mirror(0x300).rw(FUNC(a7800_state::cpu_tia_r), FUNC(a7800_state::cpu_tia_w));
 	map(0x0020, 0x003f).mirror(0x300).rw(FUNC(a7800_state::maria_r), FUNC(a7800_state::maria_w));
-	map(0x0280, 0x029f).mirror(0x160).m(m_riot, FUNC(mos6532_device::io_map));
-	map(0x0480, 0x04ff).mirror(0x100).m(m_riot, FUNC(mos6532_device::ram_map));
+	map(0x0280, 0x029f).mirror(0x160).rw(FUNC(a7800_state::cpu_riot_io_r), FUNC(a7800_state::cpu_riot_io_w));
+	map(0x0480, 0x04ff).mirror(0x100).rw(FUNC(a7800_state::cpu_riot_ram_r), FUNC(a7800_state::cpu_riot_ram_w));
 	map(0x1800, 0x1fff).ram().share("ram_1800");
 	map(0x2200, 0x27ff).ram().share("ram_2200");  // 0x2000-0x21ff, installed in mirror above
 								// According to the official Software Guide, the RAM at 0x2000 is
@@ -737,6 +810,7 @@ void a7800_state::apply_mode()
 	if (m_vcs_mode)
 	{
 		m_vcs_view.select(0);
+		m_slow_half = false;
 		m_maincpu->set_unscaled_clock(m_clock / 12);   // 1.19 MHz: three TIA colour clocks a cycle
 		m_riot->set_unscaled_clock(m_clock / 12);
 		m_dma_start_timer->adjust(attotime::never);
@@ -1896,6 +1970,7 @@ void a7800_state::machine_start()
 	save_item(NAME(m_vcs_mode));
 	save_item(NAME(m_pixelx));
 	save_item(NAME(m_line_start));
+	save_item(NAME(m_slow_half));
 
 	// a BIOS whose file is missing leaves its area empty, with no reset vector: start as with
 	// -bios skip (which "bios skip" in a7800.ini makes the default, without the missing-ROM warning)
@@ -2019,6 +2094,7 @@ void a7800_state::machine_reset()
 	m_ctrl_lock = false;
 	m_ctrl_reg = 0;
 	m_maria_flag = false;
+	m_slow_half = false;
 	m_bios_view.select(0);
 	m_maria_bios_view.select(0);
 	set_vcs_mode(false);
@@ -2064,7 +2140,7 @@ void a7800_state::machine_reset()
 void a7800_state::a7800_common(machine_config &config, uint32_t clock)
 {
 	// basic machine hardware
-	M6502(config, m_maincpu, clock/8); // NTSC 1.79 MHz, PAL 1.77 MHz (switches to 1.19 MHz on TIA or RIOT access)
+	M6502(config, m_maincpu, clock/8); // NTSC 1.79 MHz, PAL 1.77 MHz (1.19 MHz for a TIA or RIOT access: slow_access)
 	m_maincpu->set_addrmap(AS_PROGRAM, &a7800_state::a7800_mem);
 	TIMER(config, "scantimer").configure_scanline(FUNC(a7800_state::interrupt), "screen", 0, 1);
 

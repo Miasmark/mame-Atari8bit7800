@@ -92,6 +92,17 @@ mode. With Warm, every colour matches the Pocket core's own screenshots of a col
   colour registers during a visible line puts that colour out for 2 MARIA clocks (one 160-mode
   pixel, two 320-mode ones), dummy reads included; a write repeats the previous pixel for 1 clock.
   (A border in the border colour, `BCNTL`, would show them there too; MAME shows no border.)
+- **TIA and RIOT accesses are slow, as on a console.** MARIA runs the CPU's clock at 1.19 MHz for
+  a cycle whose address is the TIA's (`$00-$1F`, mirrors at `$100`, `$200`, `$300`) or the RIOT's
+  (ports `$280-$2FF`, `$380-$3FF`; RAM `$480-$4FF`, `$580-$5FF`): 6 MARIA clocks instead of 4,
+  half a CPU cycle more, for a read, a write or a dummy cycle alike. `BIT INPT4` takes 3.5 cycles
+  and `INC` on RIOT RAM 7.5. The driver did not do this (its comment said it should). From
+  the openFPGA core's MARIA (its processor clock divider and chip selects), and from Crossbow's
+  light gun kernel, which Atari timed on a console: its line of 15 `BIT INPT4` adds up to the
+  113.5 cycles of a scan line only so, and now holds its place against the beam for 200 lines.
+  The CPU runs whole cycles here, so every second such access takes a whole cycle more; between
+  the two the driver knows the CPU is half a cycle on, and places colour register accesses and a
+  light gun's reads by that. 2600 mode is as it was. Save states from before do not load.
 - **Composite Video** (Machine Configuration, NTSC): MARIA's colour and luma codes go through an
   NTSC encoder and a television's decoder, a clock-for-clock C++ port of MiSTer's core's
   (`composite_out.sv`, `composite_decoder.sv`, Jamie Blanks, MIT; checked sample for sample against
